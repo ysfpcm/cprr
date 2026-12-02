@@ -194,6 +194,7 @@ export async function GET(request: Request) {
     }
     console.log('Raw SimplyBook.me getStartTimeMatrix response:', timeSlotsResult);
     const timeSlotsForDate: string[] = slots || [];
+    const [calendarYear, calendarMonth] = dateParam.split('-').map(Number);
     
     // Get a calendar with available dates
     const calendarResponse = await fetch('https://user-api.simplybook.me', {
@@ -207,8 +208,8 @@ export async function GET(request: Request) {
         jsonrpc: '2.0',
         method: 'getWorkCalendar',
         params: [
-          new Date().getFullYear(), // current year
-          new Date().getMonth() + 1, // current month (1-12)
+          calendarYear,
+          calendarMonth,
           unitId // Use selected unitId
         ],
         id: 'calendar'

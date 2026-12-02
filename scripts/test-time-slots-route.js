@@ -7,6 +7,7 @@ const vm = require('node:vm');
 
 async function loadRoute(matrixResponse) {
   const methods = [];
+  const requests = [];
   const context = vm.createContext({
     process: { env: { SIMPLYBOOK_API_KEY: 'test-key', SIMPLYBOOK_COMPANY_LOGIN: 'test-company' } },
     console: { log() {}, error() {} },
@@ -14,6 +15,7 @@ async function loadRoute(matrixResponse) {
     fetch: async (_url, options) => {
       const request = JSON.parse(options.body);
       methods.push(request.method);
+      requests.push(request);
       if (request.method === 'getStartTimeMatrix') return matrixResponse();
       const results = {
         getToken: 'test-token',
@@ -33,8 +35,42 @@ async function loadRoute(matrixResponse) {
   const route = new vm.SourceTextModule(stripTypeScriptTypes(source), { context });
   await route.link(() => next);
   await route.evaluate();
-  return { get: () => route.namespace.GET(new Request('http://localhost/api/simplybook-time-slots?eventId=2&date=2026-11-20')), methods };
+  return {
+    get: (date = '2026-11-20') => route.namespace.GET(new Request(
+      `http://localhost/api/simplybook-time-slots?eventId=2${date === null ? '' : `&date=${date}`}`)),
+    methods,
+    requests,
+  };
 }
+
+test('calendar uses the requested date and instructor rather than the current month', async (t) => {
+  const year = new Date().getFullYear() + 10;
+  for (const [date, expectedYear, expectedMonth] of [
+    [`${year}-01-15`, year, 1],
+    [`${year + 1}-12-15`, year + 1, 12],
+  ]) {
+    await t.test(date, async () => {
+      const route = await loadRoute(() => Response.json({ result: { [date]: ['14:00:00'] } }));
+      const response = await route.get(date);
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).availableTimeSlots, ['14:00:00']);
+      assert.deepEqual(route.requests.find((request) => request.method === 'getWorkCalendar').params,
+        [expectedYear, expectedMonth, 3]);
+    });
+  }
+});
+
+test('calendar uses the default date when none is requested', async () => {
+  const route = await loadRoute(() => Response.json({ result: {} }));
+  const response = await route.get(null);
+  assert.equal(response.status, 200);
+  const { date } = await response.json();
+  const [year, month] = date.split('-').map(Number);
+  const matrix = route.requests.find((request) => request.method === 'getStartTimeMatrix');
+  const calendar = route.requests.find((request) => request.method === 'getWorkCalendar');
+  assert.equal(matrix.params[0], date);
+  assert.deepEqual(calendar.params, [year, month, 3]);
+});
 
 test('time slots preserve successful availability, including an empty schedule', async (t) => {
   for (const slots of [['14:00:00'], []]) {
