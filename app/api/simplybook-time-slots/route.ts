@@ -145,9 +145,23 @@ export async function GET(request: Request) {
         params: [parseInt(eventId, 10)],
         id: 'event_details'
       })
+    }).catch((error) => {
+      console.error('SimplyBook.me getEvent request failed:', error);
+      return null;
     });
-    
-    const eventDetails = await eventDetailsResponse.json();
+
+    if (!eventDetailsResponse?.ok) {
+      console.error('SimplyBook.me getEvent HTTP error:', eventDetailsResponse?.status);
+      return NextResponse.json({ error: 'Failed to check time slots' }, { status: 502 });
+    }
+
+    const eventDetails = await eventDetailsResponse.json().catch(() => null);
+    if (eventDetails?.error || !eventDetails?.result ||
+        typeof eventDetails.result !== 'object' || Array.isArray(eventDetails.result) ||
+        (eventDetails.result.unit_map != null && !Array.isArray(eventDetails.result.unit_map))) {
+      console.error('Invalid SimplyBook.me getEvent response:', eventDetails);
+      return NextResponse.json({ error: 'Failed to check time slots' }, { status: 502 });
+    }
     const unitMap = eventDetails.result?.unit_map || [];
     
     // Determine which unit/performer to use

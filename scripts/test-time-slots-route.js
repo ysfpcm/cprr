@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-async function loadRoute(matrixResponse) {
+async function loadRoute(matrixResponse, eventResponse) {
   const methods = [];
   const requests = [];
   const context = vm.createContext({
@@ -17,6 +17,7 @@ async function loadRoute(matrixResponse) {
       methods.push(request.method);
       requests.push(request);
       if (request.method === 'getStartTimeMatrix') return matrixResponse();
+      if (request.method === 'getEvent' && eventResponse) return eventResponse();
       const results = {
         getToken: 'test-token',
         getEventList: {},
@@ -70,6 +71,39 @@ test('calendar uses the default date when none is requested', async () => {
   const calendar = route.requests.find((request) => request.method === 'getWorkCalendar');
   assert.equal(matrix.params[0], date);
   assert.deepEqual(calendar.params, [year, month, 3]);
+});
+
+test('event lookup failures do not return availability for an unknown instructor', async (t) => {
+  const failures = [
+    ['network error', () => { throw new Error('Unavailable'); }],
+    ['HTTP error with result', () => Response.json({ result: { unit_map: [3] } }, { status: 503 })],
+    ['JSON-RPC error', () => Response.json({ error: { message: 'Unavailable' } })],
+    ['invalid JSON', () => new Response('Unavailable')],
+    ['missing result', () => Response.json({})],
+    ['null result', () => Response.json({ result: null })],
+    ['invalid unit map', () => Response.json({ result: { unit_map: '3' } })],
+  ];
+  for (const [name, eventResponse] of failures) {
+    await t.test(name, async () => {
+      const route = await loadRoute(() => Response.json({ result: { '2026-11-20': ['14:00:00'] } }), eventResponse);
+      const response = await route.get();
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /failed to check time slots/i);
+      assert.ok(!route.methods.includes('getStartTimeMatrix'));
+      assert.ok(!route.methods.includes('getWorkCalendar'));
+    });
+  }
+});
+
+test('events without assigned instructors retain the unfiltered availability behavior', async () => {
+  const route = await loadRoute(
+    () => Response.json({ result: { '2026-11-20': ['14:00:00'] } }),
+    () => Response.json({ result: { unit_map: [] } }),
+  );
+  const response = await route.get();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).unitId, null);
+  assert.equal(route.requests.find((request) => request.method === 'getStartTimeMatrix').params[3], null);
 });
 
 test('time slots preserve successful availability, including an empty schedule', async (t) => {
