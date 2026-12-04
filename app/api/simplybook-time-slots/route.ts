@@ -7,6 +7,10 @@ interface SimplybookUnit {
   [key: string]: unknown; // For other properties we don't need to explicitly define
 }
 
+function isValidId(value: string): boolean {
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
+}
+
 // Helper function to get SimplyBook.me auth token
 async function getSimplybookToken(companyLogin: string, apiKey: string): Promise<string> {
   const loginUrl = 'https://user-api.simplybook.me/login';
@@ -95,9 +99,13 @@ export async function GET(request: Request) {
 
     // Parse query parameters
     const url = new URL(request.url);
-    const eventId = url.searchParams.get('eventId') || '2'; // Default to event ID 2 based on your API response
+    const eventId = url.searchParams.get('eventId') ?? '2';
     let dateParam = url.searchParams.get('date');
-    const unitIdParam = url.searchParams.get('unitId'); // Changed let to const
+    const unitIdParam = url.searchParams.get('unitId');
+
+    if (!isValidId(eventId) || (unitIdParam !== null && !isValidId(unitIdParam))) {
+      return NextResponse.json({ error: 'Invalid event or instructor ID' }, { status: 400 });
+    }
     
     // Get a default date (tomorrow) if none provided
     if (!dateParam) {
@@ -142,7 +150,7 @@ export async function GET(request: Request) {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'getEvent',
-        params: [parseInt(eventId, 10)],
+        params: [Number(eventId)],
         id: 'event_details'
       })
     }).catch((error) => {
@@ -166,9 +174,9 @@ export async function GET(request: Request) {
     
     // Determine which unit/performer to use
     let unitId: number | null = null;
-    if (unitIdParam) {
+    if (unitIdParam !== null) {
       // Use provided unit ID
-      unitId = parseInt(unitIdParam, 10);
+      unitId = Number(unitIdParam);
       console.log(`Using provided unit ID: ${unitId}`);
     } else if (unitMap.length > 0) {
       // Use first available performer from unit_map if no unit ID provided
@@ -187,7 +195,7 @@ export async function GET(request: Request) {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'getStartTimeMatrix', // Changed method
-        params: [dateParam, dateParam, parseInt(eventId, 10), unitId, 1], // Corrected order: [dateFrom, dateTo, eventId, unitId, count]
+        params: [dateParam, dateParam, Number(eventId), unitId, 1], // Corrected order: [dateFrom, dateTo, eventId, unitId, count]
         id: 'timeslots'
       })
     });
