@@ -39,10 +39,45 @@ async function loadRoute(matrixResponse, eventResponse) {
   return {
     get: (date = '2026-11-20') => route.namespace.GET(new Request(
       `http://localhost/api/simplybook-time-slots?eventId=2${date === null ? '' : `&date=${date}`}`)),
+    getQuery: (query) => route.namespace.GET(new Request(
+      `http://localhost/api/simplybook-time-slots?${query}`)),
     methods,
     requests,
   };
 }
+
+test('invalid event and instructor IDs are rejected before requesting availability', async (t) => {
+  for (const parameter of ['eventId', 'unitId']) {
+    for (const value of ['', 'abc', '3abc', '0', '-1', '1.5', '9007199254740992']) {
+      await t.test(`${parameter}=${value}`, async () => {
+        const route = await loadRoute(() => Response.json({ result: {} }));
+        const response = await route.getQuery(`${parameter}=${encodeURIComponent(value)}&date=2026-11-20`);
+        assert.equal(response.status, 400);
+        assert.match((await response.json()).error, /invalid/i);
+        assert.deepEqual(route.methods, []);
+      });
+    }
+  }
+});
+
+test('valid event and instructor IDs are used for availability and calendar requests', async () => {
+  const route = await loadRoute(() => Response.json({ result: { '2026-11-20': ['14:00:00'] } }));
+  const response = await route.getQuery('eventId=4&unitId=7&date=2026-11-20');
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).unitId, 7);
+  assert.deepEqual(route.requests.find((request) => request.method === 'getEvent').params, [4]);
+  assert.deepEqual(route.requests.find((request) => request.method === 'getStartTimeMatrix').params,
+    ['2026-11-20', '2026-11-20', 4, 7, 1]);
+  assert.deepEqual(route.requests.find((request) => request.method === 'getWorkCalendar').params, [2026, 11, 7]);
+});
+
+test('omitted IDs use the default event and its first instructor', async () => {
+  const route = await loadRoute(() => Response.json({ result: {} }));
+  const response = await route.getQuery('date=2026-11-20');
+  assert.equal(response.status, 200);
+  assert.deepEqual(route.requests.find((request) => request.method === 'getStartTimeMatrix').params,
+    ['2026-11-20', '2026-11-20', 2, 3, 1]);
+});
 
 test('calendar uses the requested date and instructor rather than the current month', async (t) => {
   const year = new Date().getFullYear() + 10;
