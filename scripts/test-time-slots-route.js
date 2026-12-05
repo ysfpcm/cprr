@@ -60,6 +60,29 @@ test('invalid event and instructor IDs are rejected before requesting availabili
   }
 });
 
+test('invalid dates are rejected before requesting availability', async (t) => {
+  for (const date of ['', 'invalid', '2026-2-01', '2026-13-01', '2026-02-30', '2025-02-29', '0000-01-01']) {
+    await t.test(`date=${date}`, async () => {
+      const route = await loadRoute(() => Response.json({ result: {} }));
+      const response = await route.getQuery(`date=${encodeURIComponent(date)}`);
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error, /invalid date/i);
+      assert.deepEqual(route.methods, []);
+    });
+  }
+});
+
+test('valid leap day is used for availability and calendar requests', async () => {
+  const date = '2028-02-29';
+  const route = await loadRoute(() => Response.json({ result: { [date]: ['14:00:00'] } }));
+  const response = await route.get(date);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).availableTimeSlots, ['14:00:00']);
+  assert.deepEqual(route.requests.find((request) => request.method === 'getStartTimeMatrix').params,
+    [date, date, 2, 3, 1]);
+  assert.deepEqual(route.requests.find((request) => request.method === 'getWorkCalendar').params, [2028, 2, 3]);
+});
+
 test('valid event and instructor IDs are used for availability and calendar requests', async () => {
   const route = await loadRoute(() => Response.json({ result: { '2026-11-20': ['14:00:00'] } }));
   const response = await route.getQuery('eventId=4&unitId=7&date=2026-11-20');
