@@ -11,6 +11,12 @@ function isValidId(value: string): boolean {
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 }
 
+function isValidDate(value: string): boolean {
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 // Helper function to get SimplyBook.me auth token
 async function getSimplybookToken(companyLogin: string, apiKey: string): Promise<string> {
   const loginUrl = 'https://user-api.simplybook.me/login';
@@ -108,10 +114,12 @@ export async function GET(request: Request) {
     }
     
     // Get a default date (tomorrow) if none provided
-    if (!dateParam) {
+    if (dateParam === null) {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       dateParam = tomorrow.toISOString().split('T')[0]; // Format as YYYY-MM-DD
+    } else if (!isValidDate(dateParam)) {
+      return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
     }
 
     // Get authentication token
