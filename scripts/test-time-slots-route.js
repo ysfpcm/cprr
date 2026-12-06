@@ -5,13 +5,19 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-async function loadRoute(matrixResponse, eventResponse) {
+async function loadRoute(matrixResponse, eventResponse, now) {
   const methods = [];
   const requests = [];
+  const Clock = class extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [now]));
+    }
+  };
   const context = vm.createContext({
     process: { env: { SIMPLYBOOK_API_KEY: 'test-key', SIMPLYBOOK_COMPANY_LOGIN: 'test-company' } },
     console: { log() {}, error() {} },
     URL,
+    ...(now ? { Date: Clock } : {}),
     fetch: async (_url, options) => {
       const request = JSON.parse(options.body);
       methods.push(request.method);
@@ -129,6 +135,35 @@ test('calendar uses the default date when none is requested', async () => {
   const calendar = route.requests.find((request) => request.method === 'getWorkCalendar');
   assert.equal(matrix.params[0], date);
   assert.deepEqual(calendar.params, [year, month, 3]);
+});
+
+test('default date is tomorrow in the server timezone across UTC boundaries', async (t) => {
+  const originalTimezone = process.env.TZ;
+  try {
+    for (const [timezone, now, expectedDate] of [
+      ['America/Los_Angeles', '2026-01-01T01:00:00Z', '2026-01-01'],
+      ['Asia/Tokyo', '2025-12-31T16:00:00Z', '2026-01-02'],
+      ['UTC', '2028-02-28T12:00:00Z', '2028-02-29'],
+      ['America/Los_Angeles', '2026-03-08T09:30:00Z', '2026-03-09'],
+      ['America/Los_Angeles', '2026-11-01T08:30:00Z', '2026-11-02'],
+    ]) {
+      await t.test(timezone, async () => {
+        process.env.TZ = timezone;
+        const route = await loadRoute(() => Response.json({ result: {} }), undefined, now);
+        const response = await route.get(null);
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).date, expectedDate);
+        const matrix = route.requests.find((request) => request.method === 'getStartTimeMatrix');
+        assert.equal(matrix.params[0], expectedDate);
+        assert.equal(matrix.params[1], expectedDate);
+        const calendar = route.requests.find((request) => request.method === 'getWorkCalendar');
+        assert.deepEqual(calendar.params.slice(0, 2), expectedDate.split('-').slice(0, 2).map(Number));
+      });
+    }
+  } finally {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+  }
 });
 
 test('event lookup failures do not return availability for an unknown instructor', async (t) => {
