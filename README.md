@@ -32,7 +32,7 @@ Run `node --experimental-vm-modules scripts/test-waitlist-email.js` to check the
 
 Run `node --experimental-vm-modules scripts/test-time-slots-route.js` to check that SimplyBook availability and upstream errors are reported correctly. The test uses mocked responses and does not contact external services.
 The time-slots endpoint accepts positive decimal `eventId` and `unitId` query parameters without leading zeroes, within JavaScript's safe integer range; invalid IDs return HTTP 400. When omitted, the event defaults to 2 and the instructor defaults to the event's first assigned instructor, if any.
-The optional `date` parameter must be a valid calendar date in `YYYY-MM-DD` format; invalid or empty dates return HTTP 400. When omitted, it defaults to tomorrow.
+The optional `date` parameter must be a valid calendar date in `YYYY-MM-DD` format; invalid or empty dates return HTTP 400. When omitted, it defaults to tomorrow in the server's local timezone.
 
 ## Learn More
 

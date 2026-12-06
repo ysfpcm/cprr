@@ -117,7 +117,11 @@ export async function GET(request: Request) {
     if (dateParam === null) {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
-      dateParam = tomorrow.toISOString().split('T')[0]; // Format as YYYY-MM-DD
+      dateParam = [
+        String(tomorrow.getFullYear()).padStart(4, '0'),
+        String(tomorrow.getMonth() + 1).padStart(2, '0'),
+        String(tomorrow.getDate()).padStart(2, '0')
+      ].join('-');
     } else if (!isValidDate(dateParam)) {
       return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
     }
