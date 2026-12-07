@@ -248,9 +248,21 @@ export async function GET(request: Request) {
         ],
         id: 'calendar'
       })
+    }).catch((error) => {
+      console.error('SimplyBook.me getWorkCalendar request failed:', error);
+      return null;
     });
-    
-    const calendarResult = await calendarResponse.json();
+
+    if (!calendarResponse?.ok) {
+      console.error('SimplyBook.me getWorkCalendar HTTP error:', calendarResponse?.status);
+      return NextResponse.json({ error: 'Failed to check time slots' }, { status: 502 });
+    }
+
+    const calendarResult = await calendarResponse.json().catch(() => null);
+    if (calendarResult?.error || !calendarResult?.result || typeof calendarResult.result !== 'object') {
+      console.error('Invalid SimplyBook.me getWorkCalendar response:', calendarResult);
+      return NextResponse.json({ error: 'Failed to check time slots' }, { status: 502 });
+    }
     
     return NextResponse.json({
       events: events,
@@ -260,7 +272,7 @@ export async function GET(request: Request) {
       unitMap: unitMap,
       date: dateParam,
       availableTimeSlots: timeSlotsForDate, // Return just the slots for the specified date
-      calendar: calendarResult.result || {},
+      calendar: calendarResult.result,
       message: `Found ${timeSlotsForDate.length} available time slots for event ID ${eventId} on ${dateParam}${unitId ? ` with performer ID ${unitId}` : ''}`
     });
   } catch (error) {
