@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-async function loadRoute(matrixResponse, eventResponse, now) {
+async function loadRoute(matrixResponse, eventResponse, now, calendarResponse) {
   const methods = [];
   const requests = [];
   const Clock = class extends Date {
@@ -24,6 +24,7 @@ async function loadRoute(matrixResponse, eventResponse, now) {
       requests.push(request);
       if (request.method === 'getStartTimeMatrix') return matrixResponse();
       if (request.method === 'getEvent' && eventResponse) return eventResponse();
+      if (request.method === 'getWorkCalendar' && calendarResponse) return calendarResponse();
       const results = {
         getToken: 'test-token',
         getEventList: {},
@@ -243,6 +244,38 @@ test('time slots report upstream failures instead of an empty schedule', async (
       assert.equal(response.status, 502);
       assert.match((await response.json()).error, /failed to check time slots/i);
       assert.ok(!route.methods.includes('getWorkCalendar'));
+    });
+  }
+});
+
+test('calendar lookup failures are not reported as a successful empty calendar', async (t) => {
+  const failures = [
+    ['network error', () => { throw new Error('Unavailable'); }],
+    ['HTTP error with result', () => Response.json({ result: {} }, { status: 503 })],
+    ['JSON-RPC error', () => Response.json({ error: { message: 'Unavailable' } })],
+    ['invalid JSON', () => new Response('Unavailable')],
+    ['missing result', () => Response.json({})],
+    ['null result', () => Response.json({ result: null })],
+    ['invalid result', () => Response.json({ result: 'Unavailable' })],
+  ];
+  for (const [name, calendarResponse] of failures) {
+    await t.test(name, async () => {
+      const route = await loadRoute(() => Response.json({ result: {} }), undefined, undefined, calendarResponse);
+      const response = await route.get();
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /failed to check time slots/i);
+    });
+  }
+});
+
+test('successful calendar results are returned unchanged', async (t) => {
+  for (const calendar of [{}, [], { '2026-11-20': true }]) {
+    await t.test(JSON.stringify(calendar), async () => {
+      const route = await loadRoute(() => Response.json({ result: {} }), undefined, undefined,
+        () => Response.json({ result: calendar }));
+      const response = await route.get();
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).calendar, calendar);
     });
   }
 });
